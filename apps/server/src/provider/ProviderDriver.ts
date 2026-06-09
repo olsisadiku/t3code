@@ -76,6 +76,14 @@ export interface ProviderInstance {
 export interface ProviderContinuationIdentity {
   readonly driverKind: ProviderDriverKind;
   readonly continuationKey: string;
+  /**
+   * True when the driver can resume a thread on an instance from a
+   * *different* continuation group of the same driver kind — e.g. Claude,
+   * which copies session transcripts between per-account config dirs on
+   * session start. Mid-thread instance switching across groups is only
+   * permitted when both sides support handoff.
+   */
+  readonly supportsHandoff?: boolean;
 }
 
 export function defaultProviderContinuationIdentity(input: {

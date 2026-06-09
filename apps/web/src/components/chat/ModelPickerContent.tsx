@@ -34,6 +34,7 @@ type ModelPickerItem = {
   instanceDisplayName: string;
   instanceAccentColor?: string | undefined;
   continuationGroupKey?: string | undefined;
+  continuationSupportsHandoff: boolean;
 };
 
 const EMPTY_MODEL_JUMP_LABELS = new Map<string, string>();
@@ -65,6 +66,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
    */
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
+  /**
+   * True when the locked thread's current instance supports continuation
+   * handoff — instances of the same driver kind in *other* continuation
+   * groups that also support handoff stay selectable (account switching).
+   */
+  lockedContinuationSupportsHandoff?: boolean;
   /**
    * All configured provider instances in display order. Used to render
    * the sidebar (one button per instance) and to resolve display names
@@ -157,13 +164,28 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     [instanceEntries],
   );
   const matchesLockedProvider = useCallback(
-    (entry: Pick<ProviderInstanceEntry, "driverKind" | "continuationGroupKey">): boolean => {
+    (
+      entry: Pick<
+        ProviderInstanceEntry,
+        "driverKind" | "continuationGroupKey" | "continuationSupportsHandoff"
+      >,
+    ): boolean => {
       if (props.lockedProvider === null) return true;
       if (entry.driverKind !== props.lockedProvider) return false;
       if (!props.lockedContinuationGroupKey) return true;
-      return entry.continuationGroupKey === props.lockedContinuationGroupKey;
+      if (entry.continuationGroupKey === props.lockedContinuationGroupKey) return true;
+      // Cross-group selection is allowed when both the thread's current
+      // instance and the candidate support continuation handoff (the server
+      // moves the session state between them, e.g. Claude account switching).
+      return (
+        props.lockedContinuationSupportsHandoff === true && entry.continuationSupportsHandoff
+      );
     },
-    [props.lockedContinuationGroupKey, props.lockedProvider],
+    [
+      props.lockedContinuationGroupKey,
+      props.lockedContinuationSupportsHandoff,
+      props.lockedProvider,
+    ],
   );
 
   const readyInstanceSet = useMemo(() => {
@@ -205,6 +227,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           ...(entry.continuationGroupKey
             ? { continuationGroupKey: entry.continuationGroupKey }
             : {}),
+          continuationSupportsHandoff: entry.continuationSupportsHandoff,
         });
       }
     }

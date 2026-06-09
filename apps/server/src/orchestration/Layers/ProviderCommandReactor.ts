@@ -444,9 +444,13 @@ const make = Effect.gen(function* () {
           detail: `Thread '${threadId}' is bound to driver '${currentInfo.driverKind}' and cannot switch to '${desiredInfo.driverKind}'.`,
         });
       }
+      const supportsContinuationHandoff =
+        currentInfo.continuationIdentity.supportsHandoff === true &&
+        desiredInfo.continuationIdentity.supportsHandoff === true;
       if (
         currentInfo.continuationIdentity.continuationKey !==
-        desiredInfo.continuationIdentity.continuationKey
+          desiredInfo.continuationIdentity.continuationKey &&
+        !supportsContinuationHandoff
       ) {
         return yield* new ProviderAdapterRequestError({
           provider: preferredProvider,

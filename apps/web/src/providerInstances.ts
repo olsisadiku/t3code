@@ -36,6 +36,13 @@ export interface ProviderInstanceEntry {
   readonly displayName: string;
   readonly accentColor?: string | undefined;
   readonly continuationGroupKey?: string | undefined;
+  /**
+   * True when this instance's driver can hand a thread's session state off
+   * to instances in other continuation groups of the same kind (e.g. Claude
+   * copies session transcripts between per-account config dirs). Lets the
+   * picker offer other accounts mid-thread instead of locking to one group.
+   */
+  readonly continuationSupportsHandoff: boolean;
   readonly enabled: boolean;
   readonly installed: boolean;
   readonly status: ServerProviderState;
@@ -143,6 +150,7 @@ export function deriveProviderInstanceEntries(
       displayName,
       accentColor: normalizeProviderAccentColor(snapshot.accentColor),
       continuationGroupKey: snapshot.continuation?.groupKey,
+      continuationSupportsHandoff: snapshot.continuation?.supportsHandoff === true,
       enabled: snapshot.enabled,
       installed: snapshot.installed,
       status: snapshot.status,

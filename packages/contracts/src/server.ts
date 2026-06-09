@@ -113,6 +113,10 @@ export type ServerProviderAvailability = typeof ServerProviderAvailability.Type;
 
 export const ServerProviderContinuation = Schema.Struct({
   groupKey: TrimmedNonEmptyString,
+  // True when threads can switch to instances in other continuation groups
+  // of the same driver mid-conversation (the driver hands the session state
+  // off between instances, e.g. Claude transcript copying across accounts).
+  supportsHandoff: Schema.optional(Schema.Boolean),
 });
 export type ServerProviderContinuation = typeof ServerProviderContinuation.Type;
 

@@ -68,7 +68,8 @@ import * as Stream from "effect/Stream";
 
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
-import { makeClaudeEnvironment } from "../Drivers/ClaudeHome.ts";
+import { makeClaudeEnvironment, resolveClaudeConfigDir } from "../Drivers/ClaudeHome.ts";
+import { ensureClaudeResumeTranscript } from "../Drivers/ClaudeTranscripts.ts";
 import {
   getClaudeModelCapabilities,
   isClaudeUltracodeEffort,
@@ -207,6 +208,14 @@ export interface ClaudeAdapterLiveOptions {
    * so the driver can stamp it onto the instance snapshot.
    */
   readonly onRateLimitInfo?: (info: SDKRateLimitInfo) => Effect.Effect<void>;
+  /**
+   * Config dirs of every configured Claude instance (including this one).
+   * Consulted on session start: when resuming a session whose transcript
+   * is missing from this instance's config dir — the thread switched
+   * accounts mid-conversation — the transcript is copied over from the
+   * sibling account that has it.
+   */
+  readonly listSiblingClaudeConfigDirs?: Effect.Effect<ReadonlyArray<string>>;
 }
 
 function isUuid(value: string): boolean {
@@ -3056,6 +3065,35 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         "claude.query.extra_args_json": encodeJsonStringForDiagnostics(extraArgs) ?? "",
         "claude.query.path_to_executable": claudeBinaryPath,
       });
+
+      // Cross-account resume: the session transcript lives in the config dir
+      // of whichever Claude instance ran the previous turns. If the thread
+      // switched to this instance, copy the transcript over so the SDK can
+      // resume here. Best-effort — on failure the SDK reports the resume
+      // error itself.
+      if (existingResumeSessionId && input.cwd && options?.listSiblingClaudeConfigDirs) {
+        const handoff = yield* Effect.gen(function* () {
+          const configDir = yield* resolveClaudeConfigDir(claudeSettings);
+          const candidateConfigDirs = yield* options.listSiblingClaudeConfigDirs!;
+          return yield* ensureClaudeResumeTranscript({
+            configDir,
+            candidateConfigDirs,
+            projectCwd: input.cwd!,
+            sessionId: existingResumeSessionId,
+          });
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (handoff?.outcome === "copied") {
+          yield* Effect.logInfo("claude.session.transcript-handoff", {
+            threadId,
+            sessionId: existingResumeSessionId,
+            sourceConfigDir: handoff.sourceConfigDir,
+          });
+        }
+      }
 
       const queryRuntime = yield* Effect.try({
         try: () =>

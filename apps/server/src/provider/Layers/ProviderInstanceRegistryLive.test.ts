@@ -39,6 +39,9 @@ import * as Layer from "effect/Layer";
 import { HttpClient, HttpClientResponse } from "effect/unstable/http";
 
 import { ServerConfig } from "../../config.ts";
+import type { BuiltInDriversEnv } from "../builtInDrivers.ts";
+import type { AnyProviderDriver } from "../ProviderDriver.ts";
+import { ClaudeTranscriptLocator } from "../Services/ClaudeTranscriptLocator.ts";
 import { ClaudeDriver } from "../Drivers/ClaudeDriver.ts";
 import { CodexDriver } from "../Drivers/CodexDriver.ts";
 import { CursorDriver } from "../Drivers/CursorDriver.ts";
@@ -246,6 +249,7 @@ describe("ProviderInstanceRegistryLive — all drivers slice", () => {
     Layer.provideMerge(infraLayer),
     Layer.provideMerge(TestHttpClientLive),
     Layer.provideMerge(Layer.succeed(ProviderEventLoggers, NoOpProviderEventLoggers)),
+    Layer.provideMerge(ClaudeTranscriptLocator.layerTest([])),
   );
 
   it.live("boots one instance of every shipped driver from a single config map", () =>
@@ -298,8 +302,15 @@ describe("ProviderInstanceRegistryLive — all drivers slice", () => {
         },
       };
 
+      const drivers: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
+        CodexDriver,
+        ClaudeDriver,
+        CursorDriver,
+        GrokDriver,
+        OpenCodeDriver,
+      ];
       const { registry } = yield* makeProviderInstanceRegistry({
-        drivers: [CodexDriver, ClaudeDriver, CursorDriver, GrokDriver, OpenCodeDriver],
+        drivers,
         configMap,
       });
 

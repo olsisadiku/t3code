@@ -55,6 +55,7 @@ import {
   normalizeCommandPath,
   resolveProviderMaintenanceCapabilitiesEffect,
 } from "../providerMaintenance.ts";
+import { ClaudeTranscriptLocator } from "../Services/ClaudeTranscriptLocator.ts";
 import { makeClaudeCapabilitiesCacheKey, makeClaudeContinuationGroupKey } from "./ClaudeHome.ts";
 import { claudeRateLimitSnapshot } from "./ClaudeRateLimits.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
@@ -86,6 +87,7 @@ const UPDATE = makePackageManagedProviderMaintenanceResolver({
 
 export type ClaudeDriverEnv =
   | ChildProcessSpawner.ChildProcessSpawner
+  | ClaudeTranscriptLocator
   | Crypto.Crypto
   | FileSystem.FileSystem
   | HttpClient.HttpClient
@@ -106,7 +108,10 @@ const withInstanceIdentity =
     driver: DRIVER_KIND,
     ...(input.displayName ? { displayName: input.displayName } : {}),
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
-    continuation: { groupKey: input.continuationGroupKey },
+    // Claude threads can hand off between accounts mid-conversation: the
+    // adapter copies the session transcript into the target account's
+    // config dir before resuming (see ClaudeTranscripts).
+    continuation: { groupKey: input.continuationGroupKey, supportsHandoff: true },
   });
 
 export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
@@ -152,10 +157,13 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
           Effect.map((rateLimit) => (rateLimit ? { ...snapshot, rateLimit } : snapshot)),
         );
 
+      const transcriptLocator = yield* ClaudeTranscriptLocator;
+
       const adapterOptions = {
         instanceId,
         environment: processEnv,
         ...(eventLoggers.native ? { nativeEventLogger: eventLoggers.native } : {}),
+        listSiblingClaudeConfigDirs: transcriptLocator.listClaudeConfigDirs,
         onRateLimitInfo: (info: Parameters<typeof claudeRateLimitSnapshot>[0]) =>
           Effect.gen(function* () {
             const observedAt = DateTime.formatIso(yield* DateTime.now);
@@ -230,6 +238,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
         continuationIdentity: {
           ...fallbackContinuationIdentity,
           continuationKey: continuationGroupKey,
+          supportsHandoff: true,
         },
         displayName,
         accentColor,

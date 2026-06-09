@@ -609,15 +609,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       explicitSelectedInstanceId,
     ) ?? ProviderDriverKind.make("codex");
   const selectedProvider: ProviderDriverKind = lockedProvider ?? unlockedSelectedProvider;
-  const lockedContinuationGroupKey = useMemo((): string | null => {
-    if (!lockedProvider || !activeThread) return null;
+  const { lockedContinuationGroupKey, lockedContinuationSupportsHandoff } = useMemo((): {
+    lockedContinuationGroupKey: string | null;
+    lockedContinuationSupportsHandoff: boolean;
+  } => {
+    if (!lockedProvider || !activeThread) {
+      return { lockedContinuationGroupKey: null, lockedContinuationSupportsHandoff: false };
+    }
     const lockedInstanceId =
       activeThread.session?.providerInstanceId ?? activeThreadModelSelection?.instanceId;
-    if (!lockedInstanceId) return null;
-    return (
-      providerInstanceEntries.find((entry) => entry.instanceId === lockedInstanceId)
-        ?.continuationGroupKey ?? null
+    if (!lockedInstanceId) {
+      return { lockedContinuationGroupKey: null, lockedContinuationSupportsHandoff: false };
+    }
+    const lockedEntry = providerInstanceEntries.find(
+      (entry) => entry.instanceId === lockedInstanceId,
     );
+    return {
+      lockedContinuationGroupKey: lockedEntry?.continuationGroupKey ?? null,
+      lockedContinuationSupportsHandoff: lockedEntry?.continuationSupportsHandoff === true,
+    };
   }, [
     activeThread,
     activeThreadModelSelection?.instanceId,
@@ -649,11 +659,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
       if (match) {
         // When locked to a specific driver kind, ignore persisted instance
-        // ids from a different kind or continuation group.
+        // ids from a different kind or continuation group — unless both
+        // sides support continuation handoff (account switching).
         if (lockedProvider && match.driverKind !== lockedProvider) continue;
         if (
           lockedContinuationGroupKey &&
-          match.continuationGroupKey !== lockedContinuationGroupKey
+          match.continuationGroupKey !== lockedContinuationGroupKey &&
+          !(lockedContinuationSupportsHandoff && match.continuationSupportsHandoff)
         ) {
           continue;
         }
@@ -667,7 +679,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       (entry) =>
         entry.enabled &&
         entry.driverKind === selectedProvider &&
-        (!lockedContinuationGroupKey || entry.continuationGroupKey === lockedContinuationGroupKey),
+        (!lockedContinuationGroupKey ||
+          entry.continuationGroupKey === lockedContinuationGroupKey ||
+          (lockedContinuationSupportsHandoff && entry.continuationSupportsHandoff)),
     );
     if (byKind) return byKind.instanceId;
     const anyEnabled = providerInstanceEntries.find((entry) => entry.enabled);
@@ -685,6 +699,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerDraft.activeProvider,
     explicitSelectedInstanceId,
     lockedContinuationGroupKey,
+    lockedContinuationSupportsHandoff,
     lockedProvider,
     providerInstanceEntries,
     selectedProvider,
@@ -2315,6 +2330,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   model={selectedModelForPickerWithCustomFallback}
                   lockedProvider={lockedProvider}
                   lockedContinuationGroupKey={lockedContinuationGroupKey}
+                  lockedContinuationSupportsHandoff={lockedContinuationSupportsHandoff}
                   instanceEntries={providerInstanceEntries}
                   keybindings={keybindings}
                   modelOptionsByInstance={modelOptionsByInstance}
