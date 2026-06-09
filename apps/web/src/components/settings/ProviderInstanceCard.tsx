@@ -24,6 +24,7 @@ import {
 } from "@t3tools/contracts";
 
 import { cn } from "../../lib/utils";
+import { describeAccountUsage } from "../../accountSwitching";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { Badge } from "../ui/badge";
@@ -672,6 +673,21 @@ export function ProviderInstanceCard({
     <code className="text-xs text-muted-foreground">{versionLabel}</code>
   ) : null;
 
+  // Account usage from the latest runtime observation (live sessions only).
+  const accountUsage = describeAccountUsage(liveProvider?.rateLimit, Date.now());
+  const usageRowNode = accountUsage ? (
+    <p
+      className={cn(
+        "text-xs",
+        liveProvider?.rateLimit?.status === "rejected"
+          ? "text-warning"
+          : "text-muted-foreground/80",
+      )}
+    >
+      {accountUsage}
+    </p>
+  ) : null;
+
   return (
     <div className="border-t border-border/60 first:border-t-0">
       <div className="px-4 py-3.5 sm:px-5">
@@ -778,6 +794,7 @@ export function ProviderInstanceCard({
               {titleTailNode}
             </div>
             {authRowNode}
+            {usageRowNode}
           </div>
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
             <Button

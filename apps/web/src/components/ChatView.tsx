@@ -105,7 +105,7 @@ import { BranchToolbar } from "./BranchToolbar";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
 import PlanSidebar from "./PlanSidebar";
 import ThreadTerminalDrawer from "./ThreadTerminalDrawer";
-import { ChevronDownIcon, TriangleAlertIcon, WifiOffIcon } from "lucide-react";
+import { ChevronDownIcon, GaugeIcon, TriangleAlertIcon, WifiOffIcon } from "lucide-react";
 import { cn, randomHex } from "~/lib/utils";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { decodeProjectScriptKeybindingRule } from "~/lib/projectScriptKeybindings";
@@ -119,6 +119,12 @@ import { newCommandId, newDraftId, newMessageId, newThreadId } from "~/lib/utils
 import { getProviderModelCapabilities, resolveSelectableProvider } from "../providerModels";
 import { useSettings } from "../hooks/useSettings";
 import { resolveAppModelSelectionForInstance } from "../modelSelection";
+import {
+  describeRateLimitWindow,
+  formatRateLimitReset,
+  pickBestAlternateAccount,
+} from "../accountSwitching";
+import { deriveProviderInstanceEntries } from "../providerInstances";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -3620,7 +3626,13 @@ export default function ChatView(props: ChatViewProps) {
         if (
           currentEntry?.continuation?.groupKey &&
           entry?.continuation?.groupKey &&
-          currentEntry.continuation.groupKey !== entry.continuation.groupKey
+          currentEntry.continuation.groupKey !== entry.continuation.groupKey &&
+          // Cross-group switches are fine when both instances support
+          // continuation handoff (e.g. Claude account switching).
+          !(
+            currentEntry.continuation.supportsHandoff === true &&
+            entry.continuation.supportsHandoff === true
+          )
         ) {
           scheduleComposerFocus();
           return;
@@ -3673,6 +3685,73 @@ export default function ChatView(props: ChatViewProps) {
       settings,
     ],
   );
+  // Usage-limit banner: when the active account is out of usage, offer a
+  // one-click switch to the configured account with the most headroom.
+  const [dismissedAccountLimitBannerId, setDismissedAccountLimitBannerId] = useState<string | null>(
+    null,
+  );
+  const accountLimitBannerItem = useMemo<ComposerBannerStackItem | null>(() => {
+    if (!activeThread) return null;
+    const activeInstanceId =
+      activeThread.session?.providerInstanceId ?? activeThread.modelSelection.instanceId;
+    if (!activeInstanceId) return null;
+    const entries = deriveProviderInstanceEntries(providerStatuses);
+    const activeEntry = entries.find((entry) => entry.instanceId === activeInstanceId);
+    const rateLimit = activeEntry?.snapshot.rateLimit;
+    if (!activeEntry || rateLimit?.status !== "rejected") return null;
+    const bannerId = `account-limit:${activeEntry.instanceId}:${rateLimit.resetsAt ?? "unknown"}`;
+    if (bannerId === dismissedAccountLimitBannerId) return null;
+
+    const windowLabel = describeRateLimitWindow(rateLimit.rateLimitType) ?? "usage limit";
+    const reset = formatRateLimitReset(rateLimit.resetsAt, Date.now());
+    const alternate = pickBestAlternateAccount(entries, activeEntry);
+    const activeModel = activeThread.modelSelection.model;
+    return {
+      id: bannerId,
+      variant: "warning",
+      icon: <GaugeIcon />,
+      title: `${activeEntry.displayName} hit its ${windowLabel}`,
+      description: alternate ? (
+        <>
+          {reset ? `Usage resets ${reset}. ` : ""}Switch to another account to keep this
+          conversation going.
+        </>
+      ) : (
+        <>
+          {reset ? `Usage resets ${reset}. ` : ""}Add another Claude account in settings to keep
+          working when one runs out.
+        </>
+      ),
+      actions: alternate ? (
+        <Button
+          size="xs"
+          onClick={() => {
+            onProviderModelSelect(alternate.instanceId, activeModel);
+            setDismissedAccountLimitBannerId(bannerId);
+          }}
+        >
+          Switch to {alternate.displayName}
+        </Button>
+      ) : (
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => void navigate({ to: "/settings/providers" })}
+        >
+          Manage accounts
+        </Button>
+      ),
+      dismissLabel: "Dismiss usage limit warning",
+      onDismiss: () => setDismissedAccountLimitBannerId(bannerId),
+    } satisfies ComposerBannerStackItem;
+  }, [
+    activeThread,
+    dismissedAccountLimitBannerId,
+    navigate,
+    onProviderModelSelect,
+    providerStatuses,
+  ]);
+
   const onEnvModeChange = useCallback(
     (mode: DraftThreadEnvMode) => {
       if (canOverrideServerThreadEnvMode) {
@@ -3851,7 +3930,14 @@ export default function ChatView(props: ChatViewProps) {
             )}
           >
             <div className="relative isolate">
-              <ComposerBannerStack className="relative z-0" items={composerBannerItems} />
+              <ComposerBannerStack
+                className="relative z-0"
+                items={
+                  accountLimitBannerItem
+                    ? [accountLimitBannerItem, ...composerBannerItems]
+                    : composerBannerItems
+                }
+              />
               <div className="relative z-10">
                 <ChatComposer
                   composerRef={composerRef}

@@ -6,6 +6,7 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ScrollArea } from "../ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
+import { describeAccountIdentity, describeAccountUsage } from "../../accountSwitching";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 
 /**
@@ -133,6 +134,14 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             : showNewBadge
               ? `${entry.displayName} — New`
               : entry.displayName;
+          // Account context (who is logged in, how much usage remains) so
+          // multiple instances of the same provider are tellable apart.
+          const accountDetailLines = isDisabled
+            ? []
+            : [
+                describeAccountIdentity(entry),
+                describeAccountUsage(entry.snapshot.rateLimit, Date.now()),
+              ].filter((line): line is string => typeof line === "string");
 
           const button = (
             <button
@@ -187,6 +196,11 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
                   className={PICKER_TOOLTIP_CLASS}
                 >
                   {tooltip}
+                  {accountDetailLines.map((line) => (
+                    <div key={line} className="text-muted-foreground">
+                      {line}
+                    </div>
+                  ))}
                 </TooltipPopup>
               </Tooltip>
             </div>
