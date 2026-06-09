@@ -32,6 +32,15 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     readonly getSnapshot: Effect.Effect<ServerProvider>;
     readonly publishSnapshot: (snapshot: ServerProvider) => Effect.Effect<void>;
   }) => Effect.Effect<void>;
+  /**
+   * Live patches applied to the current snapshot outside the probe/refresh
+   * cycle (e.g. account rate-limit observations from a running session).
+   * Each emission transforms the latest snapshot and publishes it when it
+   * changed. Overlays survive until the next full probe; drivers that want
+   * overlay state to persist across probes must also stamp it onto the
+   * snapshot produced by `checkProvider`.
+   */
+  readonly overlays?: Stream.Stream<(snapshot: ServerProvider) => ServerProvider>;
   readonly refreshInterval?: Duration.Input;
 }): Effect.fn.Return<ServerProviderShape, ServerSettingsError, Scope.Scope> {
   const refreshSemaphore = yield* Semaphore.make(1);
@@ -137,6 +146,23 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   yield* Stream.runForEach(input.streamSettings, (nextSettings) =>
     Effect.asVoid(applySnapshot(nextSettings)),
   ).pipe(Effect.forkScoped);
+
+  if (input.overlays) {
+    yield* Stream.runForEach(input.overlays, (overlay) =>
+      Effect.gen(function* () {
+        const snapshotToPublish = yield* Ref.modify(snapshotStateRef, (state) => {
+          const nextSnapshot = overlay(state.snapshot);
+          if (Equal.equals(state.snapshot, nextSnapshot)) {
+            return [null, state] as const;
+          }
+          return [nextSnapshot, { ...state, snapshot: nextSnapshot }] as const;
+        });
+        if (snapshotToPublish !== null) {
+          yield* PubSub.publish(changesPubSub, snapshotToPublish);
+        }
+      }),
+    ).pipe(Effect.forkScoped);
+  }
 
   yield* Effect.forever(
     Effect.sleep(input.refreshInterval ?? "60 seconds").pipe(

@@ -9,6 +9,7 @@ import {
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
   makeClaudeEnvironment,
+  resolveClaudeConfigDir,
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
 
@@ -36,6 +37,20 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         expect(yield* makeClaudeCapabilitiesCacheKey({ binaryPath: "claude", homePath })).toBe(
           `claude\0${resolved}`,
         );
+      }),
+    );
+
+    it.effect("sets CLAUDE_CONFIG_DIR alongside HOME so credentials isolate per instance", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const homePath = "~/.claude-work";
+        const resolved = path.resolve(NodeOS.homedir(), ".claude-work");
+        const configDir = path.join(resolved, ".claude");
+
+        expect(yield* resolveClaudeConfigDir({ homePath })).toBe(configDir);
+        const environment = yield* makeClaudeEnvironment({ homePath });
+        expect(environment.HOME).toBe(resolved);
+        expect(environment.CLAUDE_CONFIG_DIR).toBe(configDir);
       }),
     );
 

@@ -12,8 +12,14 @@
  *
  * @module provider/Drivers/ClaudeDriver
  */
-import { ClaudeSettings, ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
+import {
+  ClaudeSettings,
+  ProviderDriverKind,
+  type ServerProvider,
+  type ServerProviderRateLimit,
+} from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -21,6 +27,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient } from "effect/unstable/http";
 import { ChildProcessSpawner } from "effect/unstable/process";
 
@@ -49,6 +56,7 @@ import {
   resolveProviderMaintenanceCapabilitiesEffect,
 } from "../providerMaintenance.ts";
 import { makeClaudeCapabilitiesCacheKey, makeClaudeContinuationGroupKey } from "./ClaudeHome.ts";
+import { claudeRateLimitSnapshot } from "./ClaudeRateLimits.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
@@ -133,10 +141,29 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
         continuationGroupKey,
       });
 
+      // Account rate-limit state observed from live sessions. Stamped onto
+      // every published snapshot so clients can render usage and offer
+      // account switching when a subscription runs out.
+      const rateLimitRef = yield* SubscriptionRef.make<ServerProviderRateLimit | undefined>(
+        undefined,
+      );
+      const stampRateLimit = (snapshot: ServerProvider): Effect.Effect<ServerProvider> =>
+        SubscriptionRef.get(rateLimitRef).pipe(
+          Effect.map((rateLimit) => (rateLimit ? { ...snapshot, rateLimit } : snapshot)),
+        );
+
       const adapterOptions = {
         instanceId,
         environment: processEnv,
         ...(eventLoggers.native ? { nativeEventLogger: eventLoggers.native } : {}),
+        onRateLimitInfo: (info: Parameters<typeof claudeRateLimitSnapshot>[0]) =>
+          Effect.gen(function* () {
+            const observedAt = DateTime.formatIso(yield* DateTime.now);
+            const snapshot = claudeRateLimitSnapshot(info, observedAt);
+            if (snapshot) {
+              yield* SubscriptionRef.set(rateLimitRef, snapshot);
+            }
+          }),
       };
       const adapter = yield* makeClaudeAdapter(effectiveConfig, adapterOptions);
       const textGeneration = yield* makeClaudeTextGeneration(effectiveConfig, processEnv);
@@ -159,6 +186,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
         processEnv,
       ).pipe(
         Effect.map(stampIdentity),
+        Effect.flatMap(stampRateLimit),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(Path.Path, path),
       );
@@ -176,6 +204,13 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
             Effect.provideService(HttpClient.HttpClient, httpClient),
             Effect.flatMap((enrichedSnapshot) => publishSnapshot(enrichedSnapshot)),
           ),
+        overlays: SubscriptionRef.changes(rateLimitRef).pipe(
+          Stream.map(
+            (rateLimit) =>
+              (snapshot: ServerProvider): ServerProvider =>
+                rateLimit ? { ...snapshot, rateLimit } : snapshot,
+          ),
+        ),
         refreshInterval: SNAPSHOT_REFRESH_INTERVAL,
       }).pipe(
         Effect.mapError(

@@ -153,6 +153,31 @@ export const ServerProviderUpdateState = Schema.Struct({
 });
 export type ServerProviderUpdateState = typeof ServerProviderUpdateState.Type;
 
+export const ServerProviderRateLimitStatus = Schema.Literals([
+  "allowed",
+  "allowed_warning",
+  "rejected",
+]);
+export type ServerProviderRateLimitStatus = typeof ServerProviderRateLimitStatus.Type;
+
+/**
+ * Account-level usage/rate-limit snapshot for a provider instance, reported
+ * by the underlying agent runtime during live sessions (e.g. Claude Code's
+ * `rate_limit_event`). `rejected` means the account is out of usage until
+ * `resetsAt`; the UI uses this to offer switching to another account.
+ */
+export const ServerProviderRateLimit = Schema.Struct({
+  status: ServerProviderRateLimitStatus,
+  // Limit window that produced this signal, e.g. "five_hour" | "seven_day".
+  rateLimitType: Schema.optional(TrimmedNonEmptyString),
+  // Percentage (0-100) of the window consumed, when reported.
+  utilization: Schema.optional(Schema.Number),
+  // Unix epoch seconds when the active window resets.
+  resetsAt: Schema.optional(Schema.Number),
+  observedAt: IsoDateTime,
+});
+export type ServerProviderRateLimit = typeof ServerProviderRateLimit.Type;
+
 export const ServerProvider = Schema.Struct({
   // Routing key for the configured instance this snapshot represents. This
   // is the only stable identity consumers may use for provider routing.
@@ -189,6 +214,9 @@ export const ServerProvider = Schema.Struct({
   skills: Schema.Array(ServerProviderSkill).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   versionAdvisory: Schema.optionalKey(ServerProviderVersionAdvisory),
   updateState: Schema.optionalKey(ServerProviderUpdateState),
+  // Latest account usage/rate-limit observation for this instance. Absent
+  // until the runtime reports one (live sessions only).
+  rateLimit: Schema.optional(ServerProviderRateLimit),
 });
 export type ServerProvider = typeof ServerProvider.Type;
 

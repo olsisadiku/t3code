@@ -225,6 +225,50 @@ describe("makeManagedServerProvider", () => {
     ),
   );
 
+  it.effect("applies overlay patches to the current snapshot and publishes the result", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const releaseCheck = yield* Deferred.make<void>();
+        const overlayHub = yield* PubSub.unbounded<(snapshot: ServerProvider) => ServerProvider>();
+        const rateLimit = {
+          status: "rejected",
+          rateLimitType: "five_hour",
+          utilization: 100,
+          resetsAt: 1_750_000_000,
+          observedAt: "2026-04-10T00:00:05.000Z",
+        } as const;
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          maintenanceCapabilities,
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: (previous, next) => previous.enabled !== next.enabled,
+          initialSnapshot: () => Effect.succeed(initialSnapshot),
+          checkProvider: Deferred.await(releaseCheck).pipe(Effect.as(refreshedSnapshot)),
+          overlays: Stream.fromPubSub(overlayHub),
+          refreshInterval: "1 hour",
+        });
+
+        const updatesFiber = yield* Stream.take(provider.streamChanges, 2).pipe(
+          Stream.runCollect,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+
+        yield* Deferred.succeed(releaseCheck, undefined);
+
+        // An overlay that produces an identical snapshot must not republish.
+        yield* PubSub.publish(overlayHub, (snapshot) => snapshot);
+        yield* PubSub.publish(overlayHub, (snapshot) => ({ ...snapshot, rateLimit }));
+
+        const updates = Array.from(yield* Fiber.join(updatesFiber));
+
+        assert.deepStrictEqual(updates, [refreshedSnapshot, { ...refreshedSnapshot, rateLimit }]);
+        const latest = yield* provider.getSnapshot;
+        assert.deepStrictEqual(latest, { ...refreshedSnapshot, rateLimit });
+      }),
+    ),
+  );
+
   it.effect("ignores stale enrichment callbacks after a newer refresh advances generation", () =>
     Effect.scoped(
       Effect.gen(function* () {

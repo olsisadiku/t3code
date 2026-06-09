@@ -14,6 +14,7 @@ import {
   type PermissionResult,
   type PermissionUpdate,
   type SDKMessage,
+  type SDKRateLimitInfo,
   type SDKResultMessage,
   type SettingSource,
   type SDKUserMessage,
@@ -200,6 +201,12 @@ export interface ClaudeAdapterLiveOptions {
   }) => ClaudeQueryRuntime;
   readonly nativeEventLogPath?: string;
   readonly nativeEventLogger?: EventNdjsonLogger;
+  /**
+   * Invoked whenever the SDK reports account rate-limit info
+   * (`rate_limit_event`). Account-level — not tied to a single session —
+   * so the driver can stamp it onto the instance snapshot.
+   */
+  readonly onRateLimitInfo?: (info: SDKRateLimitInfo) => Effect.Effect<void>;
 }
 
 function isUuid(value: string): boolean {
@@ -2415,6 +2422,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           rateLimits: message,
         },
       });
+      if (options?.onRateLimitInfo) {
+        yield* options.onRateLimitInfo(message.rate_limit_info);
+      }
       return;
     }
   });
