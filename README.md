@@ -1,4 +1,10 @@
-# T3 Code
+# T3 Code — multi-subscription fork
+
+> This is a fork of [pingdotgg/t3code](https://github.com/pingdotgg/t3code) that adds
+> **multiple Claude subscription support**: add several Claude accounts, see
+> per-account usage, and switch accounts in one click when a subscription runs
+> out of usage — even mid-conversation. See
+> [docs/multi-account-claude.md](./docs/multi-account-claude.md).
 
 T3 Code is a minimal web GUI for coding agents (currently Codex, Claude, Cursor, and OpenCode, more coming soon).
 
