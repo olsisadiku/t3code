@@ -24,7 +24,7 @@ import {
 } from "@t3tools/contracts";
 
 import { cn } from "../../lib/utils";
-import { describeAccountUsage } from "../../accountSwitching";
+import { buildClaudeLoginCommand, describeAccountUsage } from "../../accountSwitching";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { Badge } from "../ui/badge";
@@ -688,6 +688,55 @@ export function ProviderInstanceCard({
     </p>
   ) : null;
 
+  // Isolated Claude accounts (custom home) authenticate via the CLI in
+  // that home. Until the probe sees an account, surface the exact login
+  // command so adding a second subscription is copy-paste simple.
+  const claudeConfiguredHomePath =
+    instance.driver === "claudeAgent"
+      ? (instance.config as { homePath?: unknown } | undefined)?.homePath
+      : undefined;
+  const claudeLoginCommand =
+    typeof claudeConfiguredHomePath === "string" &&
+    claudeConfiguredHomePath.trim().length > 0 &&
+    !hasAuthenticatedEmail
+      ? buildClaudeLoginCommand(claudeConfiguredHomePath)
+      : null;
+  const claudeLoginRowNode = claudeLoginCommand ? (
+    <div className="mt-1 grid gap-1">
+      <p className="text-xs text-muted-foreground/80">
+        Run this in your terminal to log in this account:
+      </p>
+      <div className="flex min-w-0 max-w-xl items-center gap-1 rounded-md border border-border/70 bg-muted/40 py-0.5 pr-0.5 pl-2">
+        <ScrollArea scrollFade className="h-8 min-w-0 flex-1 rounded-none">
+          <code className="flex h-full w-max items-center whitespace-nowrap pr-3 font-mono text-[11px] text-foreground">
+            {claudeLoginCommand}
+          </code>
+        </ScrollArea>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                className="size-6 shrink-0 rounded-sm p-0 text-muted-foreground hover:text-foreground"
+                onClick={() =>
+                  copyToClipboard(claudeLoginCommand, {
+                    providerName: displayName,
+                  })
+                }
+                aria-label="Copy login command"
+              >
+                <CopyIcon className="size-3" />
+              </Button>
+            }
+          />
+          <TooltipPopup side="top">Copy command</TooltipPopup>
+        </Tooltip>
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div className="border-t border-border/60 first:border-t-0">
       <div className="px-4 py-3.5 sm:px-5">
@@ -795,6 +844,7 @@ export function ProviderInstanceCard({
             </div>
             {authRowNode}
             {usageRowNode}
+            {claudeLoginRowNode}
           </div>
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
             <Button

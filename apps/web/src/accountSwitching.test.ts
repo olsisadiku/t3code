@@ -7,10 +7,12 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  buildClaudeLoginCommand,
   canHandOffBetween,
   describeAccountUsage,
   formatRateLimitReset,
   isAccountOutOfUsage,
+  managedClaudeAccountHomePath,
   pickBestAlternateAccount,
 } from "./accountSwitching";
 import { deriveProviderInstanceEntries } from "./providerInstances";
@@ -112,6 +114,20 @@ describe("describeAccountUsage", () => {
 
   it("returns undefined without an observation", () => {
     expect(describeAccountUsage(undefined, NOW_MS)).toBeUndefined();
+  });
+});
+
+describe("Claude account onboarding helpers", () => {
+  it("derives a managed home path from the instance id", () => {
+    expect(managedClaudeAccountHomePath("claudeAgent_work")).toBe(
+      "~/.t3code/accounts/claudeAgent_work",
+    );
+  });
+
+  it("builds a login command matching the instance launch environment", () => {
+    expect(buildClaudeLoginCommand("~/.t3code/accounts/claudeAgent_work/")).toBe(
+      "HOME=~/.t3code/accounts/claudeAgent_work CLAUDE_CONFIG_DIR=~/.t3code/accounts/claudeAgent_work/.claude claude /login",
+    );
   });
 });
 

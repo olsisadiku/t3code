@@ -84,6 +84,27 @@ export function describeAccountIdentity(entry: ProviderInstanceEntry): string | 
 }
 
 /**
+ * Default home directory (relative, `~`-style) for a managed Claude
+ * account instance. Each account needs its own home: Claude Code keys its
+ * credential storage by config dir, so accounts sharing a home overwrite
+ * each other's login.
+ */
+export function managedClaudeAccountHomePath(instanceId: string): string {
+  return `~/.t3code/accounts/${instanceId}`;
+}
+
+/**
+ * Terminal command that logs in the Claude account isolated under
+ * `homePath`. Mirrors the environment T3 Code uses to launch the instance
+ * (HOME + CLAUDE_CONFIG_DIR) so credentials land where sessions look for
+ * them.
+ */
+export function buildClaudeLoginCommand(homePath: string): string {
+  const normalizedHome = homePath.trim().replace(/\/+$/, "");
+  return `HOME=${normalizedHome} CLAUDE_CONFIG_DIR=${normalizedHome}/.claude claude /login`;
+}
+
+/**
  * Whether a thread running on `current` can continue on `candidate`.
  * Same continuation group always works; across groups both sides must
  * support handoff (the server moves session state between them).

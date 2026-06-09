@@ -11,6 +11,7 @@ import {
 
 import { useSettings, useUpdateSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
+import { managedClaudeAccountHomePath } from "../../accountSwitching";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { Button } from "../ui/button";
 import { ACPRegistryIcon, Gemini, GithubCopilotIcon, PiAgentIcon, type Icon } from "../Icons";
@@ -129,6 +130,8 @@ export function AddProviderInstanceDialog({ open, onOpenChange }: AddProviderIns
   // Errors are suppressed until the user has tried to submit once. After that
   // they update live so fixing the problem clears the message in place.
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
+  // One-shot per dialog session: a cleared prefill must stay cleared.
+  const [claudeHomePrefilled, setClaudeHomePrefilled] = useState(false);
 
   const existingIds = useMemo(
     () => new Set(Object.keys(settings.providerInstances ?? {})),
@@ -147,7 +150,29 @@ export function AddProviderInstanceDialog({ open, onOpenChange }: AddProviderIns
     setInstanceIdDirty(false);
     setConfigByDriver({});
     setHasAttemptedSubmit(false);
+    setClaudeHomePrefilled(false);
   }, [open]);
+
+  // Adding a Claude instance means adding another *account*. Each account
+  // needs its own home directory — Claude Code keys credential storage by
+  // config dir, so accounts sharing the default home overwrite each other's
+  // login. Prefill a managed path once the instance id settles; the user
+  // can still clear or replace it.
+  useEffect(() => {
+    if (claudeHomePrefilled) return;
+    if (driver !== "claudeAgent" || wizardStep !== 2) return;
+    if (validateInstanceId(instanceId, existingIds) !== null) return;
+    setConfigByDriver((existing) => {
+      const draft = existing[driver] ?? {};
+      const homePath = typeof draft.homePath === "string" ? draft.homePath : "";
+      if (homePath.trim().length > 0) return existing;
+      return {
+        ...existing,
+        [driver]: { ...draft, homePath: managedClaudeAccountHomePath(instanceId) },
+      };
+    });
+    setClaudeHomePrefilled(true);
+  }, [claudeHomePrefilled, driver, existingIds, instanceId, wizardStep]);
 
   // Auto-derive the instance id from driver + label until the user types
   // in the Instance ID field directly (after which they own its value).
@@ -449,6 +474,13 @@ export function AddProviderInstanceDialog({ open, onOpenChange }: AddProviderIns
                     variant="dialog"
                     onChange={setConfigDraft}
                   />
+                  {driver === "claudeAgent" ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      The pre-filled home keeps this account's login isolated from your other
+                      Claude accounts. After adding the instance, run the log-in command shown on
+                      its card to authenticate.
+                    </p>
+                  ) : null}
                 </div>
               ) : wizardStep === 2 ? (
                 <div className="grid gap-2">

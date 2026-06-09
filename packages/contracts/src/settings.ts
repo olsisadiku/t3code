@@ -220,7 +220,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.annotateKey({
         title: "Claude HOME path",
         description:
-          "Custom HOME used when running this Claude instance. Keeps .claude.json and .claude separate.",
+          "Custom HOME used when running this Claude instance. Each account needs its own home so logins stay isolated — credentials are keyed by the .claude config dir inside it.",
         providerSettingsForm: { placeholder: "~", clearWhenEmpty: "omit" },
       }),
     ),
